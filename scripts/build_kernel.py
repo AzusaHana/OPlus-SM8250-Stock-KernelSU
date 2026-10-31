@@ -120,6 +120,8 @@ def main():
     parser.add_argument("--os", required=True, choices=("coloros", "oxygenos"))
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("--clean", action="store_true", help="rebuild the object tree from scratch")
+    parser.add_argument("--prepare-only", action="store_true",
+                        help="stop after configuration/patches (no Image)")
     args = parser.parse_args()
 
     device = load_device(args.device)
@@ -172,6 +174,15 @@ def main():
                      'CONFIG_SYSTEM_TRUSTED_KEYS="certs/stock-trusted.pem"'):
         if required not in lines:
             raise RuntimeError("Kconfig dropped required option: " + required)
+
+    if args.prepare_only:
+        release = subprocess.check_output(list(options) + ["-s", "kernelrelease"], env=env,
+                                          text=True).strip()
+        log("prepared %s/%s, kernel release %s" % (device["id"], args.os, release))
+        if release != variant["stock_kernel_release"]:
+            raise RuntimeError("Kernel release %r differs from the stock release %r"
+                               % (release, variant["stock_kernel_release"]))
+        return
 
     log("building %s/%s Image with %d jobs" % (device["id"], args.os, args.jobs))
     run(*options, "-j%d" % args.jobs, "Image", env=env)
