@@ -113,10 +113,22 @@ Artifact `<机型>-<系统>`：
 ```sh
 python3 scripts/build_kernel.py --device oneplus-8t --os oxygenos --jobs "$(nproc)"
 python3 scripts/pack_boot.py --device oneplus-8t --os oxygenos
+
+# 只取源码、打补丁、生成 .config 并校验 kernel release（不编译，几分钟）
+python3 scripts/build_kernel.py --device oneplus-9r --os coloros --prepare-only
 ```
 
 需要 Linux + clang 14（Ubuntu 22.04 上 `apt install clang-14 llvm-14 lld-14`），
 非 22.04 可设置 `CLANG_BIN_DIR=/path/to/llvm-14/bin`。
+
+## 验证范围
+
+- 4 个机型的 manifest、stock config SHA-256、原厂模块证书、compat protobuf schema 全部校验通过。
+- 一加 8T / 9R 的 `vendor-oneplus-*.patch` 与 `compat-sm8250.patch` 在各自固定提交上
+  `git apply --check` 通过，`oplus_native_features.mk` 与 `vendor/kona-perf_defconfig` 均存在。
+- 一加 8 Pro 已本地完整编译验证（`4.19.157-perf+`、无 `CONFIG_KSU`、证书嵌入校验通过）；
+  一加 8 与其同一内核提交，8T / 9R 未做本地完整编译。
+- OTA 提取与 magiskboot 重打包流程已用合成镜像验证；未跑真实数 GB 的 OTA，也未真机验证。
 
 ## 已知限制
 
