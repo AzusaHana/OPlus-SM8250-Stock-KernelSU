@@ -1,0 +1,70 @@
+{
+  "id": "oneplus-8t",
+  "name": "OnePlus 8T",
+  "codename": "kebab",
+  "platform": "sm8250",
+  "compat_profile": "oneplus-8t",
+  "kernel": {
+    "repository": "OnePlusOSS/android_kernel_oneplus_sm8250",
+    "branch": "oneplus/sm8250_u_14.0.0_op8t",
+    "commit": "846e71f228ad605c75b53064c4c165a1361a0bfe",
+    "version": "4.19.157",
+    "defconfig": "vendor/kona-perf_defconfig"
+  },
+  "vendor": {
+    "repository": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8250",
+    "branch": "oneplus/sm8250_u_14.0.0_op8t",
+    "commit": "0a301570ef70f6f9bfe1840451c9d41f5ddce6b8"
+  },
+  "patches": {
+    "vendor": "patches/vendor-oneplus-8t.patch",
+    "compat": "patches/compat-sm8250.patch"
+  },
+  "variants": {
+    "coloros": {
+      "build_id": "KB2000_14.0.0.602(CN01)",
+      "layout": "a/b",
+      "config": "config/stock/oneplus-8t/coloros.config",
+      "config_sha256": "d664644a5448084fd762e720a315595d753fa2fd9dbcdbc0ae499d361e0df3b2",
+      "stock_kernel_release": "4.19.157-perf+",
+      "stock_boot_size": 100663296,
+      "stock_boot_sha256": "cb4e546fe00141cb315cdaf22980bcba6a96e82d6365350311697f9579816991",
+      "models": {
+        "KB2000": {
+          "ota_url": "https://gauss-componentotacostmanual-cn.allawnfs.com/remove-14ae6491e15d03d20d821de9b2c4fcb4/component-ota/24/08/19/442d4002d2cd40d0809bb2746bc161d6.zip"
+        }
+      },
+      "trusted_module_certificates": [
+        {
+          "path": "certs/oneplus-8t/coloros-0.pem",
+          "sha256": "e866856e2da349e7ed4d1e1773d1e053338d4d3220ad79900c18c5b81cd9083d",
+          "der_sha256": "1c1f026dcd7be0b437098a4f38c2f488bd1dad4ba5640fa2499a27a79c069563"
+        }
+      ]
+    },
+    "oxygenos": {
+      "build_id": "KB2001_14.0.0.1311(EX01)",
+      "layout": "a/b",
+      "config": "config/stock/oneplus-8t/oxygenos.config",
+      "config_sha256": "d664644a5448084fd762e720a315595d753fa2fd9dbcdbc0ae499d361e0df3b2",
+      "stock_kernel_release": "4.19.157-perf+",
+      "stock_boot_size": 100663296,
+      "stock_boot_sha256": "a6e77d0f3a21e77eb3a110fbe22d0d256724af889fe2d57233ea43ccdc03784a",
+      "models": {
+        "KB2001": {
+          "ota_url": "https://gauss-componentotaauto.allawnofs.com/remove-a58c022716d8010c4e1ca4e7ffeebbc4/component-ota/25/10/04/d1249c8f2210476fa687255609256ef2.zip"
+        },
+        "KB2003": {
+          "ota_url": "https://gauss-componentotaauto.allawnofs.com/remove-960b1752abf78e8a154e4f1effeed21f/component-ota/25/10/04/0e4b047c9f2d49df8d92f45ebff4704f.zip"
+        }
+      },
+      "trusted_module_certificates": [
+        {
+          "path": "certs/oneplus-8t/oxygenos-0.pem",
+          "sha256": "99a47e91f717ab23eda69619185e66a4d2bc5a7a4291cd8d42494835c363f477",
+          "der_sha256": "c62083434feab88be989a495b6782af9baade1b83bf35635f9870ea24fdb7981"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,213 @@
+name: Build oplus-sm8250 kernel
+
+# 一加 8 / 8 Pro / 8T / 9R（SM8250，Linux 4.19.157）内核编译，不含 ReSukiSU。
+# 内核源码不进仓库：编译时按 config/devices/<机型>.json 里的仓库 / 分支 / 提交远程获取。
+# boot 文件两种来源：
+#   1) 仓库里 boot/<型号>-boot.img（本地文件优先）
+#   2) config/devices/<机型>.json 中该型号的 ota_url（远程 OTA，payload dumper 只提 boot 分区）
+# 两者都没有的型号会被跳过；全部型号都不可用时只产出内核 Image。
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: 机型
+        type: choice
+        options: [all, oneplus-8, oneplus-8-pro, oneplus-8t, oneplus-9r]
+        default: all
+      os:
+        description: 目标系统
+        type: choice
+        options: [all, coloros, oxygenos]
+        default: all
+      models:
+        description: 只封装指定型号（逗号分隔，留空=全部，如 KB2003）
+        type: string
+        required: false
+        default: ""
+      skip_boot:
+        description: 只编译内核，不封装 boot.img
+        type: boolean
+        default: false
+      strict_boot:
+        description: boot.img 与原厂登记校验值不一致时直接失败
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "boot/**"
+      - "certs/**"
+      - "compat/**"
+      - "config/**"
+      - "patches/**"
+      - "scripts/**"
+      - ".github/workflows/build.yml"
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.device || 'all' }}-${{ inputs.os || 'all' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    name: 解析构建矩阵
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 生成 机型 × 系统 矩阵
+        id: matrix
+        env:
+          DEVICE_INPUT: ${{ inputs.device }}
+          OS_INPUT: ${{ inputs.os }}
+        run: |
+          python3 - "$DEVICE_INPUT" "$OS_INPUT" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib, sys
+          device_input = sys.argv[1] or "all"
+          os_input = sys.argv[2] or "all"
+          devices = {}
+          for path in sorted(pathlib.Path("config/devices").glob("*.json")):
+              data = json.loads(path.read_text())
+              devices[data["id"]] = data
+          if device_input == "all":
+              selected = sorted(devices)
+          elif device_input in devices:
+              selected = [device_input]
+          else:
+              raise SystemExit("未知机型: " + device_input)
+          targets = []
+          for device in selected:
+              variants = sorted(devices[device]["variants"])
+              wanted = variants if os_input == "all" else [os_input]
+              for os_name in wanted:
+                  if os_name not in variants:
+                      raise SystemExit("%s 不支持系统 %s" % (device, os_name))
+                  targets.append({"device": device, "os": os_name})
+          value = json.dumps({"include": targets})
+          print("value=" + value)
+          print("::notice::构建目标: " + value, file=sys.stderr)
+          PY
+      - name: 摘要
+        run: echo "构建目标 \`${{ steps.matrix.outputs.value }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.device }} / ${{ matrix.os }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      DEVICE: ${{ matrix.device }}
+      OS: ${{ matrix.os }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装构建依赖（clang 14，与参考项目一致）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-14 llvm-14 lld-14 \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
+            dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils
+          echo "/usr/lib/llvm-14/bin" >> "$GITHUB_PATH"
+          /usr/lib/llvm-14/bin/clang --version
+
+      - name: 检查 boot/ 目录
+        run: |
+          python3 - "$DEVICE" "$OS" <<'PY'
+          import json, pathlib, sys
+          device = json.loads(pathlib.Path("config/devices/%s.json" % sys.argv[1]).read_text())
+          variant = device["variants"][sys.argv[2]]
+          print("机型:", device["name"], "| 固件:", variant["build_id"],
+                "| 分区布局:", variant["layout"])
+          print("内核源码:", device["kernel"]["repository"],
+                device["kernel"]["branch"], device["kernel"]["commit"][:12])
+          print("期望的 boot 文件:", ", ".join(model + "-boot.img" for model in variant["models"]))
+          boot = pathlib.Path("boot")
+          present = {path.name for path in boot.glob("*.img")} if boot.is_dir() else set()
+          print("boot/ 中现有:", ", ".join(sorted(present)) or "（空）")
+          expected = {model + "-boot.img" for model in variant["models"]}
+          unknown = present - expected
+          if unknown:
+              print("::warning::boot/ 中这些文件不属于本机型/系统，会被忽略: " + ", ".join(sorted(unknown)))
+          for model, entry in variant["models"].items():
+              print("- %s: %s" % (model, entry.get("ota_url") or "无远程链接，仅本地文件"))
+          PY
+
+      - name: 缓存内核源码
+        uses: actions/cache@v4
+        with:
+          path: .work/dl
+          key: sources-${{ matrix.device }}-${{ hashFiles(format('config/devices/{0}.json', matrix.device)) }}
+          restore-keys: sources-${{ matrix.device }}-
+
+      - name: 编译内核（不含 ReSukiSU）
+        run: python3 scripts/build_kernel.py --device "$DEVICE" --os "$OS" --jobs "$(nproc)"
+
+      - name: 封装 boot.img
+        if: ${{ !inputs.skip_boot }}
+        env:
+          MODELS: ${{ inputs.models }}
+          STRICT: ${{ inputs.strict_boot }}
+        run: |
+          args=(--device "$DEVICE" --os "$OS")
+          if [ -n "${MODELS:-}" ]; then
+            args+=(--models "$MODELS")
+          fi
+          if [ "${STRICT:-false}" = "true" ]; then
+            args+=(--strict)
+          fi
+          python3 scripts/pack_boot.py "${args[@]}"
+
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.device }}-${{ matrix.os }}
+          path: out/${{ matrix.device }}/${{ matrix.os }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 写入构建摘要
+        if: always()
+        run: |
+          manifest="out/${DEVICE}/${OS}/build.json"
+          [ -f "$manifest" ] || exit 0
+          python3 - "$manifest" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("### %s / %s" % (data["device"], data["os"]))
+          print()
+          print("| 项目 | 值 |")
+          print("| --- | --- |")
+          print("| 固件 | `%s` |" % data["firmware"])
+          print("| 内核 release | `%s` |" % data["kernel_release"])
+          print("| Image | %d 字节 / `%s` |" % (data["image_size"], data["image_sha256"]))
+          print("| 内核分支 | `%s@%s` |" % (data["kernel"]["branch"], data["kernel"]["commit"][:12]))
+          print("| 编译器 | %s |" % data["compiler"])
+          print("| 模块签名信任 | %s |" % ("通过" if data["module_trust_verification"].get("passed") else "失败"))
+          base = pathlib.Path(sys.argv[1]).parent
+          report = base / "boot-report.json"
+          if report.is_file():
+              packed = json.loads(report.read_text())
+              for model, entry in sorted(packed["boots"].items()):
+                  print("| `%s-boot.img` | %d 字节 / `%s` |" % (
+                      model, entry["output"]["size"], entry["output"]["sha256"][:32]))
+              for model, reason in sorted(packed.get("skipped", {}).items()):
+                  print("| `%s` | 跳过：%s |" % (model, reason))
+          elif (base / "boot-skipped.json").is_file():
+              skipped = json.loads((base / "boot-skipped.json").read_text())
+              print("| boot.img | 跳过：%s |" % skipped.get("reason"))
+          PY

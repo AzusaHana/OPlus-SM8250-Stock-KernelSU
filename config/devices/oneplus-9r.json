@@ -1,0 +1,67 @@
+{
+  "id": "oneplus-9r",
+  "name": "OnePlus 9R",
+  "codename": "lemonades",
+  "platform": "sm8250",
+  "compat_profile": "oneplus-9r",
+  "kernel": {
+    "repository": "OnePlusOSS/android_kernel_oneplus_sm8250",
+    "branch": "oneplus/sm8250_u_14.0.0_op9r",
+    "commit": "b339700f85cb393563c802733bc39cca2617190c",
+    "version": "4.19.157",
+    "defconfig": "vendor/kona-perf_defconfig"
+  },
+  "vendor": {
+    "repository": "OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8250",
+    "branch": "oneplus/sm8250_u_14.0.0_op9r",
+    "commit": "aa8395c52848104591110306e9cb5cdb4ce55a7a"
+  },
+  "patches": {
+    "vendor": "patches/vendor-oneplus-9r.patch",
+    "compat": "patches/compat-sm8250.patch"
+  },
+  "variants": {
+    "coloros": {
+      "build_id": "LE2100_14.0.0.605(CN01)",
+      "layout": "a-only",
+      "config": "config/stock/oneplus-9r/coloros.config",
+      "config_sha256": "b1f3d71e3f38ed7b2bcd35ef7ecc474f949fba7593efd2f4109bb6be5d7cc5d9",
+      "stock_kernel_release": "4.19.157-perf+",
+      "stock_boot_size": 100663296,
+      "stock_boot_sha256": "727b44489610074bf427aed35a8641a3f05241f582da9f26559a14147e46c887",
+      "models": {
+        "LE2100": {
+          "ota_url": "https://gauss-componentotacostmanual-cn.allawnfs.com/remove-4a397bb9b303cfe4fe5bf0f86369c0c7/component-ota/25/03/17/c1ace47600074fbe9f670f6448b986a7.zip"
+        }
+      },
+      "trusted_module_certificates": [
+        {
+          "path": "certs/oneplus-9r/coloros-0.pem",
+          "sha256": "4d5c9852ea4b595f3a98540fb87d8303071db62cdd9d930ccba8eb085335857c",
+          "der_sha256": "b87123371503a25b13bbc510e611d6780be1e5a9295cf8f886fb3372fb25bcfd"
+        }
+      ]
+    },
+    "oxygenos": {
+      "build_id": "LE2101_14.0.0.2401(EX01)",
+      "layout": "a/b",
+      "config": "config/stock/oneplus-9r/oxygenos.config",
+      "config_sha256": "b1f3d71e3f38ed7b2bcd35ef7ecc474f949fba7593efd2f4109bb6be5d7cc5d9",
+      "stock_kernel_release": "4.19.157-perf+",
+      "stock_boot_size": 100663296,
+      "stock_boot_sha256": "2839d7262b7bde037212744a1b9be146ba4deca7956941fbf7685d325c40583c",
+      "models": {
+        "LE2101": {
+          "ota_url": "https://gauss-opexcostmanual-in.allawnofs.com/remove-3fb884a6dcdd323ddb31599dceae023a/component-ota/25/11/03/ef4ee72d83f645d094e1f625d6a127fa.zip"
+        }
+      },
+      "trusted_module_certificates": [
+        {
+          "path": "certs/oneplus-9r/oxygenos-0.pem",
+          "sha256": "777a27d3b56fe6345c9f90ce0bc686d60cfcf4a41e2d761899189820b337ff58",
+          "der_sha256": "5a706075b37fb92e00f75c6ad3ae12295ff8c4c0b7ea124b13687bd012c307ef"
+        }
+      ]
+    }
+  }
+}
