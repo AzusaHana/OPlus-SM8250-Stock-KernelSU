@@ -150,8 +150,16 @@ python3 scripts/pack_boot.py --image out/KB2001-KB2003/Image --models KB2001,KB2
 python3 scripts/build_kernel.py --device oneplus-9r --os coloros --prepare-only
 ```
 
-需要 Linux + clang 14（Ubuntu 22.04 上 `apt install clang-14 llvm-14 lld-14`），
-非 22.04 可设置 `CLANG_BIN_DIR=/path/to/llvm-14/bin`。
+需要 Linux + clang 14（Ubuntu 22.04 上 `apt install clang-14 llvm-14 lld-14`）。
+系统没有 clang-14 时可以用 LLVM 14.0.6 的独立 tarball，指向它的 bin 目录即可：
+
+```sh
+CLANG_BIN_DIR=/path/to/llvm-14.0.6-x86_64/bin \
+  python3 scripts/build_kernel.py --device oneplus-8-pro --os coloros --jobs "$(nproc)"
+```
+
+> 已用 ClangBuiltLinux clang 14.0.6 的 tarball 实测编过 IN2020 ColorOS：release
+> `4.19.157-perf+`、Image 45,082,640 字节、导出符号 CRC 与 14.0.0 构建完全一致。
 
 ## 已知限制
 
