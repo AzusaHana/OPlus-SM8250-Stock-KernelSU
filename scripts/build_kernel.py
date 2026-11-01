@@ -120,6 +120,10 @@ def main():
     parser.add_argument("--os", required=True, choices=("coloros", "oxygenos"))
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("--clean", action="store_true", help="rebuild the object tree from scratch")
+    parser.add_argument("--out", type=pathlib.Path,
+                        help="artifact directory (default out/<设备>/<系统>)")
+    parser.add_argument("--models", default="",
+                        help="逗号分隔的型号，仅写入 build.json 溯源")
     parser.add_argument("--prepare-only", action="store_true",
                         help="stop after configuration/patches (no Image)")
     args = parser.parse_args()
@@ -130,7 +134,7 @@ def main():
     kernel_dir = work / "kernel" / "msm-4.19"
     modules_dir = work / "modules"
     obj = work / ("obj-" + args.os)
-    dest = OUT / device["id"] / args.os
+    dest = args.out or (OUT / device["id"] / args.os)
 
     stock_config = ROOT / variant["config"]
     if sha256(stock_config) != variant["config_sha256"]:
@@ -214,6 +218,7 @@ def main():
     save_json(dest / "build.json", {
         "device": device["id"],
         "codename": device["codename"],
+        "models": [item.strip() for item in args.models.split(",") if item.strip()],
         "os": args.os,
         "firmware": variant["build_id"],
         "layout": variant["layout"],

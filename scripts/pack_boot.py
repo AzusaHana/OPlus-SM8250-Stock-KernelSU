@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Repack the compiled Image into the stock boot.img of every model.
+"""Repack a compiled Image into the stock boot.img of one or more models.
 
-For each model of the device/OS variant:
+The kernel is built once per "kernel identity" (see plan.py); this script turns
+that single Image into the per-model boot images:
 
   1. ``boot/<MODEL>-boot.img`` in the repository is used when present;
-  2. otherwise the model's OTA URL (config/devices/*.json, overridable with
-     ``--url MODEL=URL``) is downloaded and the single ``boot`` partition is
-     extracted with payload-dumper-go (or taken directly from the zip for
-     A-only packages);
+  2. otherwise the model's ``ota_url`` is downloaded and only the ``boot``
+     partition is extracted (payload-dumper-go, or directly from A-only zips);
   3. otherwise that model is skipped.
 
-If no model can be resolved, boot packaging is skipped entirely and
-``boot-skipped.json`` explains why; the kernel Image stays available.
+    python3 scripts/pack_boot.py --image out/IN2020/Image --models IN2020
+    python3 scripts/pack_boot.py --image out/KB2001-KB2003/Image --models KB2001,KB2003
 """
 import argparse
 import os
@@ -21,19 +20,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import ROOT, load_json, log, save_json, sha256
+import catalog
 import ota
+from common import ROOT, load_json, log, save_json, sha256
 
 WORK = ROOT / ".work"
-
-
-def load_device(name):
-    devices = [load_json(path) for path in sorted((ROOT / "config" / "devices").glob("*.json"))]
-    for data in devices:
-        if data["id"] == name:
-            return data
-    raise SystemExit("Unknown device %r. Available: %s"
-                     % (name, ", ".join(item["id"] for item in devices)))
 
 
 def boot_header_version(path):
@@ -44,47 +35,27 @@ def boot_header_version(path):
     return int.from_bytes(data[40:44], "little")
 
 
-def local_boots(boot_dir, models):
-    found = {}
+def local_boot(boot_dir, model):
     if not boot_dir.is_dir():
-        return found
+        return None
     existing = {entry.name.lower(): entry for entry in boot_dir.iterdir() if entry.is_file()}
-    for model in models:
-        entry = existing.get((model + "-boot.img").lower())
-        if entry is not None:
-            found[model] = entry
-    return found
-
-
-def resolve_boot(model, entry, variant, overrides, boot_dir):
-    """Return (path, source description) for one model, or (None, reason)."""
-    local = local_boots(boot_dir, [model]).get(model)
-    if local is not None:
-        return local, "local"
-    url = overrides.get(model) or entry.get("ota_url")
-    if not url:
-        return None, "no boot/%s-boot.img and no OTA url" % model
-    package = ota.fetch_package(url)
-    image = ota.extract_boot(package, "boot", WORK / "ota" / model)
-    return image, "ota:" + url
+    return existing.get((model + "-boot.img").lower())
 
 
 def check_stock(path, model, entry, variant, strict):
-    """Compare with the registered stock boot; returns a report dict."""
     expected_sha = entry.get("stock_boot_sha256") or variant.get("stock_boot_sha256")
     expected_size = entry.get("stock_boot_size") or variant.get("stock_boot_size")
     actual_sha, actual_size = sha256(path), path.stat().st_size
-    registered = expected_sha is not None
-    matches = (actual_sha == expected_sha) if registered else None
+    matches = (actual_sha == expected_sha) if expected_sha else None
     log("stock boot %s: %d bytes, sha256 %s" % (path.name, actual_size, actual_sha))
-    if registered and not matches:
-        message = ("%s boot image does not match the registered %s image "
-                   "(sha256 %s)" % (model, variant["build_id"], expected_sha))
+    if expected_sha and not matches:
+        message = ("%s boot image does not match the registered %s image (sha256 %s)"
+                   % (model, variant["build_id"], expected_sha))
         if strict:
             raise SystemExit(message + "\nRefusing to package (strict mode).")
         log("WARNING: " + message)
     if expected_size and actual_size != expected_size:
-        log("WARNING: %s boot size %d != registered %d (OTA builds can differ)"
+        log("WARNING: %s boot size %d != registered %d (different OTA builds are common)"
             % (model, actual_size, expected_size))
     if boot_header_version(path) not in (0, 1, 2, 3, 4):
         raise SystemExit("Unsupported boot header version in " + str(path))
@@ -127,23 +98,26 @@ def repack(magiskboot, stock, image, target, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", required=True)
-    parser.add_argument("--os", required=True, choices=("coloros", "oxygenos"))
-    parser.add_argument("--models", default="", help="逗号分隔，限制要封装的型号")
-    parser.add_argument("--url", action="append", default=[], metavar="MODEL=URL",
-                        help="覆盖/补充某个型号的 OTA 链接，可重复")
-    parser.add_argument("--strict", action="store_true",
-                        help="boot 与原厂登记校验值不一致时直接失败")
+    parser.add_argument("--image", type=pathlib.Path, required=True)
+    parser.add_argument("--models", required=True, help="逗号分隔的型号")
+    parser.add_argument("--out", type=pathlib.Path,
+                        help="输出目录（默认与 Image 同目录）")
     parser.add_argument("--boot-dir", type=pathlib.Path,
                         default=pathlib.Path(os.environ.get("GITHUB_WORKSPACE") or ROOT) / "boot")
+    parser.add_argument("--url", action="append", default=[], metavar="MODEL=URL",
+                        help="覆盖某个型号的 OTA 链接，可重复")
+    parser.add_argument("--strict", action="store_true",
+                        help="boot 与原厂登记校验值不一致时直接失败")
     args = parser.parse_args()
 
-    device = load_device(args.device)
-    variant = device["variants"][args.os]
-    outdir = ROOT / "out" / device["id"] / args.os
-    image = outdir / "Image"
+    image = args.image.resolve()
     if not image.is_file():
-        raise SystemExit("Compiled kernel missing: %s (run build_kernel.py first)" % image)
+        raise SystemExit("Compiled kernel missing: %s" % image)
+    outdir = (args.out or image.parent).resolve()
+    outdir.mkdir(parents=True, exist_ok=True)
+    models = [item.strip() for item in args.models.split(",") if item.strip()]
+    if not models:
+        raise SystemExit("--models is empty")
 
     overrides = {}
     for item in args.url:
@@ -152,49 +126,53 @@ def main():
         model, url = item.split("=", 1)
         overrides[model.strip()] = url.strip()
 
-    selected = [model.strip() for model in args.models.split(",") if model.strip()]
-    candidates = list(variant["models"])
-    if selected:
-        unknown = [model for model in selected if model not in candidates]
-        if unknown:
-            raise SystemExit("Unknown model(s) %s for %s/%s; known: %s"
-                             % (", ".join(unknown), device["id"], args.os, ", ".join(candidates)))
-        candidates = selected
+    table = catalog.index()
+    unknown = [model for model in models if model not in table]
+    if unknown:
+        raise SystemExit("Unknown model(s) %s. Available: %s"
+                         % (", ".join(unknown), ", ".join(sorted(table))))
 
-    log("device %s (%s) / %s / %s" % (device["id"], device["name"], args.os, variant["build_id"]))
+    log("kernel image: %s (%d bytes)" % (image, image.stat().st_size))
     log("boot directory: %s" % args.boot_dir)
 
     resolved, skipped = {}, {}
-    for model in candidates:
-        entry = variant["models"][model]
-        path, source = resolve_boot(model, entry, variant, overrides, args.boot_dir)
-        if path is None:
-            skipped[model] = source
-            log("%s: skipped (%s)" % (model, source))
+    for model in models:
+        item = table[model]
+        entry, variant = item["entry"], item["variant"]
+        local = local_boot(args.boot_dir, model)
+        if local is not None:
+            resolved[model] = (local, "local", item)
             continue
-        resolved[model] = (path, source, entry)
+        url = overrides.get(model) or entry.get("ota_url")
+        if not url:
+            skipped[model] = "no boot/%s-boot.img and no OTA url" % model
+            log("%s: skipped (%s)" % (model, skipped[model]))
+            continue
+        package = ota.fetch_package(url)
+        boot = ota.extract_boot(package, "boot", WORK / "ota" / model)
+        resolved[model] = (boot, "ota:" + url, item)
 
     if not resolved:
         save_json(outdir / "boot-skipped.json", {
-            "reason": "no local boot image and no usable OTA package for any model",
+            "reason": "no local boot image and no usable OTA package for the selected model(s)",
             "models": skipped,
-            "hint": "把 <型号>-boot.img 放进 boot/，或在 config/devices/%s.json 里配置 ota_url"
-                    % device["id"],
+            "hint": "把 <型号>-boot.img 放进 boot/，或在 config/devices/<机型>.json 里配置 ota_url",
         })
-        log("no boot image available for %s/%s: skipping boot packaging" % (device["id"], args.os))
+        log("no boot image available: skipping boot packaging")
         return 0
 
     magiskboot = ota.magiskboot()
-    report = {"device": device["id"], "os": args.os, "firmware": variant["build_id"],
-              "image": {"path": str(image), "sha256": sha256(image)},
+    report = {"image": {"path": str(image), "sha256": sha256(image)},
               "boots": {}, "skipped": skipped}
     for model in sorted(resolved):
-        stock, source, entry = resolved[model]
-        info = check_stock(stock, model, entry, variant, args.strict)
+        stock, source, item = resolved[model]
+        variant = item["variant"]
+        info = check_stock(stock, model, item["entry"], variant, args.strict)
         target = outdir / (model + "-boot.img")
-        log("repacking %s (%s) with %s" % (model, source, stock.name))
-        packed = repack(magiskboot, stock, image, target, WORK / "boot" / device["id"] / model)
-        report["boots"][model] = {"source": source, "stock": info,
+        log("repacking %s (%s, %s) with %s" % (model, item["device_id"], item["os"], stock.name))
+        packed = repack(magiskboot, stock, image, target, WORK / "boot" / model)
+        report["boots"][model] = {"device": item["device_id"], "os": item["os"],
+                                  "source": source, "stock": info,
                                   "output": dict(packed, path=str(target))}
         log("  -> %s (%d bytes)" % (target, packed["size"]))
 
