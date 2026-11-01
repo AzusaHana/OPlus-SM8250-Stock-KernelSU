@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Build one oplus-sm8250 device kernel (no ReSukiSU / KernelSU hooks).
+"""Build one oplus-sm8250 device kernel.
 
 Kernel sources are never stored in this repository: they are downloaded at
 build time from OnePlusOSS at the pinned branch/commit of the selected device.
 
     python3 scripts/build_kernel.py --device oneplus-8-pro --os coloros
 
-Everything that is not Root related is kept from the reference project: the
-vendor overlay, the protobuf protocol restore, the module ABI compat patch and
-the stock module-signing trust, so the original signed vendor modules keep
-loading.
+The vendor overlay, the protobuf protocol restore, the module ABI compat patch
+and the stock module-signing trust are applied so the original signed vendor
+modules keep loading.
 """
 import argparse
 import datetime

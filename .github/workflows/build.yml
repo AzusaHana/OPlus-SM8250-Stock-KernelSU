@@ -1,6 +1,6 @@
 name: Build oplus-sm8250 kernel
 
-# 一加 8 / 8 Pro / 8T / 9R（SM8250，Linux 4.19.157）内核编译，不含 ReSukiSU。
+# 一加 8 / 8 Pro / 8T / 9R（SM8250，Linux 4.19.157）内核编译。
 #
 # 输入只有「机型 + 代号」两项，代号本身就决定了 ColorOS / OxygenOS：
 #   IN2010 = 一加8 ColorOS    IN2013 = 一加8 OxygenOS
@@ -27,16 +27,6 @@ on:
         type: choice
         options: [all, IN2010, IN2013, IN2020, IN2023, KB2000, KB2001, KB2003, LE2100, LE2101]
         default: all
-  push:
-    branches: [main]
-    paths:
-      - "boot/**"
-      - "certs/**"
-      - "compat/**"
-      - "config/**"
-      - "patches/**"
-      - "scripts/**"
-      - ".github/workflows/build.yml"
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.device || 'all' }}-${{ inputs.model || 'all' }}
@@ -95,16 +85,22 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v4
 
-      - name: 安装构建依赖（clang 14，与参考项目一致）
+      - name: 安装构建依赖（clang 14）
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang-14 llvm-14 lld-14 \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
-            dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils
+            dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils python3-pip
           echo "/usr/lib/llvm-14/bin" >> "$GITHUB_PATH"
           /usr/lib/llvm-14/bin/clang --version
+
+      - name: 安装 payload_dumper（从链接只取需要的分区）
+        run: |
+          python3 -m pip install --user "git+https://github.com/5ec1cff/payload-dumper"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/payload_dumper" --help | head -3
 
       - name: 本次构建的型号
         run: |
@@ -130,7 +126,7 @@ jobs:
                     item["entry"].get("ota_url") or "本地 boot 文件"))
           PY
 
-      - name: 编译内核（不含 ReSukiSU）
+      - name: 编译内核
         run: |
           python3 scripts/build_kernel.py --device "$DEVICE" --os "$OS" \
             --models "$MODELS" --out "$OUTDIR" --jobs "$(nproc)"

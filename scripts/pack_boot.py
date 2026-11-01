@@ -5,8 +5,9 @@ The kernel is built once per "kernel identity" (see plan.py); this script turns
 that single Image into the per-model boot images:
 
   1. ``boot/<MODEL>-boot.img`` in the repository is used when present;
-  2. otherwise the model's ``ota_url`` is downloaded and only the ``boot``
-     partition is extracted (payload-dumper-go, or directly from A-only zips);
+  2. otherwise the model's ``ota_url`` is read over HTTP range requests and
+     only the ``boot`` partition is extracted (payload_dumper for A/B packages,
+     direct zip entry for A-only packages);
   3. otherwise that model is skipped.
 
     python3 scripts/pack_boot.py --image out/IN2020/Image --models IN2020
@@ -148,8 +149,7 @@ def main():
             skipped[model] = "no boot/%s-boot.img and no OTA url" % model
             log("%s: skipped (%s)" % (model, skipped[model]))
             continue
-        package = ota.fetch_package(url)
-        boot = ota.extract_boot(package, "boot", WORK / "ota" / model)
+        boot = ota.extract_boot(url, "boot", WORK / "ota" / model)
         resolved[model] = (boot, "ota:" + url, item)
 
     if not resolved:

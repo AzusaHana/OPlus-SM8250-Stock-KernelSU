@@ -18,7 +18,8 @@
 
 - 同一个机型/系统可以同时放多个型号，工作流会为每个型号各封装一份 `<型号>-boot.img`。
 - 原厂 boot 一般是 100,663,296 字节，SHA-256 登记在 `config/devices/*.json`；
-  不一致时默认只警告（`strict_boot` 可改为直接失败）。
+  不一致时默认只警告。
 - 这里只放 `boot.img`，不要放 `vendor_boot.img` / `dtbo.img`。
-- 不放文件也可以：只要 `config/devices/*.json` 里该型号有 `ota_url`，工作流会自己下载
-  OTA 并只提取 `boot` 分区（A-only 包直接取 `boot.img`）。
+- 不放文件也可以：只要 `config/devices/*.json` 里该型号有 `ota_url`，工作流会用
+  payload_dumper 通过 HTTP range 请求直接从链接里取 `boot` 分区，不下载整包
+  （A-only 包则直接从 zip 里取 `boot.img`）。
