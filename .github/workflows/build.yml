@@ -17,19 +17,18 @@ name: Build oplus-sm8250 kernel
 on:
   workflow_dispatch:
     inputs:
-      device:
-        description: 机型
-        type: choice
-        options: [all, oneplus-8, oneplus-8-pro, oneplus-8t, oneplus-9r]
-        default: all
       model:
-        description: 代号（决定 ColorOS / OxygenOS）
+        description: 代号（决定机型与 ColorOS / OxygenOS）
         type: choice
         options: [all, IN2010, IN2013, IN2020, IN2023, KB2000, KB2001, KB2003, LE2100, LE2101]
         default: all
+      kernelsu:
+        description: 集成 KernelSU
+        type: boolean
+        default: false
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.device || 'all' }}-${{ inputs.model || 'all' }}
+  group: build-${{ github.ref }}-${{ inputs.model || 'all' }}-${{ inputs.kernelsu && 'ksu' || 'stock' }}
   cancel-in-progress: false
 
 permissions:
@@ -51,23 +50,21 @@ jobs:
       - name: 合并相同内核 / 拆分型号
         id: plan
         env:
-          DEVICE_INPUT: ${{ inputs.device }}
           MODEL_INPUT: ${{ inputs.model }}
         run: |
-          args=(--device "${DEVICE_INPUT:-all}" --model "${MODEL_INPUT:-all}" --json)
+          args=(--model "${MODEL_INPUT:-all}" --json)
           python3 scripts/plan.py "${args[@]}" --emit kernels > /tmp/kernels.json
           python3 scripts/plan.py "${args[@]}" --emit models > /tmp/models.json
           echo "kernels=$(cat /tmp/kernels.json)" >> "$GITHUB_OUTPUT"
           echo "models=$(cat /tmp/models.json)" >> "$GITHUB_OUTPUT"
       - name: 构建计划
         env:
-          DEVICE_INPUT: ${{ inputs.device }}
           MODEL_INPUT: ${{ inputs.model }}
         run: |
           {
             echo "### 构建计划"
             echo '```'
-            python3 scripts/plan.py --device "${DEVICE_INPUT:-all}" --model "${MODEL_INPUT:-all}"
+            python3 scripts/plan.py --model "${MODEL_INPUT:-all}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -84,6 +81,8 @@ jobs:
       DEVICE: ${{ matrix.device }}
       MODELS: ${{ matrix.models }}
       OUTDIR: out/${{ matrix.name }}
+      KSU: ${{ inputs.kernelsu }}
+      KSU_SUFFIX: ${{ inputs.kernelsu && '-KSU' || '' }}
     steps:
       - name: 检出仓库
         uses: actions/checkout@v6
@@ -122,14 +121,17 @@ jobs:
 
       - name: 编译内核
         run: |
-          python3 scripts/build_kernel.py --device "$DEVICE" --os "$OS" \
-            --models "$MODELS" --out "$OUTDIR" --jobs "$(nproc)"
+          args=(--device "$DEVICE" --os "$OS" --models "$MODELS" --out "$OUTDIR" --jobs "$(nproc)")
+          if [ "${KSU:-false}" = "true" ]; then
+            args+=(--kernelsu)
+          fi
+          python3 scripts/build_kernel.py "${args[@]}"
 
       - name: 上传内核
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: kernel-${{ matrix.name }}
+          name: kernel-${{ matrix.name }}${{ env.KSU_SUFFIX }}
           path: out/${{ matrix.name }}/
           compression-level: 0
           if-no-files-found: warn
@@ -147,6 +149,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare.outputs.models) }}
+    env:
+      KSU_SUFFIX: ${{ inputs.kernelsu && '-KSU' || '' }}
     steps:
       - name: 检出仓库
         uses: actions/checkout@v6
@@ -159,23 +163,23 @@ jobs:
       - name: 取回该型号的内核
         uses: actions/download-artifact@v8
         with:
-          name: kernel-${{ matrix.kernel }}
+          name: kernel-${{ matrix.kernel }}${{ env.KSU_SUFFIX }}
           path: kernel
 
       - name: 封装 ${{ matrix.model }} 的 boot.img
         run: |
           python3 scripts/pack_boot.py --image kernel/Image \
-            --models "${{ matrix.model }}" --out out
+            --models "${{ matrix.model }}" --out out --tag="$KSU_SUFFIX"
 
       - name: 上传 boot
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          path: out/${{ matrix.model }}-boot.img
+          path: out/${{ matrix.model }}${{ env.KSU_SUFFIX }}-boot.img
           archive: false
           if-no-files-found: warn
           retention-days: 30
 
       - name: 写入 boot 摘要
         if: always()
-        run: python3 scripts/summary.py --dir out >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/summary.py --dir out --kernel-dir kernel >> "$GITHUB_STEP_SUMMARY"

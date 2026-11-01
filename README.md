@@ -67,12 +67,11 @@ boot/                           放 <代号>-boot.img（见 boot/README.md）
 
 | 输入 | 说明 | 默认 |
 | --- | --- | --- |
-| `device` | `all` / `oneplus-8` / `oneplus-8-pro` / `oneplus-8t` / `oneplus-9r` | `all` |
-| `model` | `all` 或具体代号（`IN2010`、`KB2003`…），代号决定 ColorOS/OxygenOS | `all` |
+| `model` | `all` 或具体代号（`IN2010`、`KB2003`…），代号决定机型与 ColorOS/OxygenOS | `all` |
+| `kernelsu` | 是否集成 KernelSU（见下文） | `false` |
 
-- `all` × `all`：9 个型号 → 7 个并行 job。
-- 只选一个代号（例如 `IN2023`）：只跑 1 个 job。
-- 机型与代号不匹配会直接报错（如 `device=oneplus-8t` + `model=IN2010`）。
+- `all`：9 个型号 → 7 个内核 job + 9 个 boot job。
+- 只选一个代号（例如 `IN2023`）：只跑 1 个内核 job + 1 个 boot job。
 
 ## 流程
 
@@ -81,8 +80,28 @@ boot/                           放 <代号>-boot.img（见 boot/README.md）
 3. `boot`：**每个型号一个 job**，下载对应内核产物，用自己的 stock boot 封装，上传
    `boot-<代号>`。
 
-一加 8 与 8 Pro 的 ColorOS 内核完全一样，但 workfow 仍会分别跑 `boot-IN2010` 和
-`boot-IN2020` 两个 job，各自从自己的固件取 boot，不会互相复用。
+一加 8 与 8 Pro 的 ColorOS 内核完全一样，但 workflow 仍会分别跑 `boot-IN2010` 和
+`boot-IN2020` 两个 job，各自从自己的固件取 boot，不会互相复用。勾选 `kernelsu` 时，
+内核产物和 boot 文件名都会带 `-KSU` 后缀，不会和原版产物混在一起。
+
+## KernelSU（可选）
+
+勾选 `kernelsu` 后，`build_kernel.py` 在拉取内核源码之后执行官方安装脚本：
+
+```sh
+curl -LSs https://raw.githubusercontent.com/backslashxx/KernelSU/master/kernel/setup.sh | bash -s master
+```
+
+脚本会把 `backslashxx/KernelSU` 克隆到内核树里、建好 `drivers/kernelsu` 符号链接，并在
+`drivers/Makefile` / `drivers/Kconfig` 里加条目；随后在内核配置中启用：
+
+```
+CONFIG_KSU=y
+CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y
+```
+
+构建完成后 `build.json` 会记录 KernelSU 的提交、安装脚本和生效的 `CONFIG_KSU*` 选项，
+工作流摘要里会多出一段 **KernelSU** 汇总。
 
 ## boot 的来源
 
@@ -124,7 +143,7 @@ pip install git+https://github.com/5ec1cff/payload-dumper
 
 | 文件 | 说明 |
 | --- | --- |
-| `<代号>-boot.img` | 用该型号自己的原厂 boot 封装出来的可刷写镜像 |
+| `<代号>-boot.img`（KSU 构建为 `<代号>-KSU-boot.img`） | 用该型号自己的原厂 boot 封装出来的可刷写镜像 |
 | `boot-report.json` | stock 来源、校验结果、输出 SHA-256 |
 | `boot-skipped.json` | 该型号没有可用 stock boot 时记录原因 |
 
@@ -138,6 +157,7 @@ pip install git+https://github.com/5ec1cff/payload-dumper
   只把源码目录初始化成无 tag 的 git 仓库来复现，构建后校验 release 与原厂登记值一致。
 - **兼容处理**：vendor 目录覆盖、对应机型的 `vendor-oneplus-*.patch`、`compat-sm8250.patch`、
   `protoc-c` 还原 protobuf 布局、`certs/*.pem` 嵌入 `CONFIG_SYSTEM_TRUSTED_KEYS`。
+- **KernelSU**：可选，见上文；启用时 `build.json` 的 `kernelsu` 字段记录仓库/提交/配置。
 
 ## 本地复现
 

@@ -101,6 +101,25 @@ def build_env(kernel_dir):
     return env, features
 
 
+KERNELSU_SETUP = "https://raw.githubusercontent.com/backslashxx/KernelSU/master/kernel/setup.sh"
+KERNELSU_CONFIG = ("CONFIG_KSU=y", "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y")
+
+
+def integrate_kernelsu(kernel_dir, env=None):
+    """Clone backslashxx/KernelSU into the tree with its own setup script."""
+    run("bash", "-c",
+        "set -o pipefail; curl -fLSs %s | bash -s master" % KERNELSU_SETUP,
+        cwd=kernel_dir, env=env)
+    if not (kernel_dir / "drivers" / "kernelsu").exists():
+        raise RuntimeError("KernelSU setup did not create drivers/kernelsu")
+    commit = subprocess.check_output(
+        ["git", "-C", str(kernel_dir / "KernelSU"), "rev-parse", "HEAD"],
+        text=True).strip()
+    log("KernelSU integrated: %s (%s)" % (commit[:12], "master"))
+    return {"repository": "backslashxx/KernelSU", "ref": "master", "commit": commit,
+            "setup_script": KERNELSU_SETUP, "config": list(KERNELSU_CONFIG)}
+
+
 def make_options(kernel_dir, obj):
     return ["make", "-C", str(kernel_dir), "O=" + str(obj), "ARCH=arm64",
             "CC=clang", "LD=aarch64-linux-gnu-ld", "AR=llvm-ar", "NM=llvm-nm",
@@ -123,6 +142,8 @@ def main():
                         help="artifact directory (default out/<设备>/<系统>)")
     parser.add_argument("--models", default="",
                         help="逗号分隔的型号，仅写入 build.json 溯源")
+    parser.add_argument("--kernelsu", action="store_true",
+                        help="integrate backslashxx/KernelSU into the kernel tree")
     parser.add_argument("--prepare-only", action="store_true",
                         help="stop after configuration/patches (no Image)")
     args = parser.parse_args()
@@ -146,6 +167,10 @@ def main():
     vendor_patch = ROOT / device["patches"]["vendor"]
     if vendor_patch.exists():
         apply_patch(vendor_patch, modules_dir)
+    kernelsu = None
+    if args.kernelsu:
+        kernelsu = integrate_kernelsu(kernel_dir, env=build_env(kernel_dir)[0])
+
     trust_result = trust.install(variant, kernel_dir)
     protocol_result = protocol.prepare(modules_dir, device)
 
@@ -165,18 +190,23 @@ def main():
     fragment = (ROOT / "config" / "extra.config").read_text(encoding="utf-8")
     with (obj / ".config").open("a", encoding="utf-8") as stream:
         stream.write("\n" + fragment.rstrip() + "\n")
+        if args.kernelsu:
+            stream.write("\n".join(KERNELSU_CONFIG) + "\n")
         if trust_result:
             stream.write('CONFIG_SYSTEM_TRUSTED_KEYS="certs/stock-trusted.pem"\n')
 
     run(*options, "olddefconfig", env=env)
     lines = (obj / ".config").read_text(encoding="utf-8").splitlines()
     leaked = [line for line in lines if re.match(r"^CONFIG_KSU", line)]
-    if leaked:
-        raise RuntimeError("Root-hook options leaked into the config: " + ", ".join(leaked))
-    for required in ("CONFIG_KALLSYMS_ALL=y", "CONFIG_MODVERSIONS=y",
-                     'CONFIG_SYSTEM_TRUSTED_KEYS="certs/stock-trusted.pem"'):
-        if required not in lines:
-            raise RuntimeError("Kconfig dropped required option: " + required)
+    if not args.kernelsu and leaked:
+        raise RuntimeError("KernelSU options leaked into the config: " + ", ".join(leaked))
+    required = ["CONFIG_KALLSYMS_ALL=y", "CONFIG_MODVERSIONS=y",
+                'CONFIG_SYSTEM_TRUSTED_KEYS="certs/stock-trusted.pem"']
+    if args.kernelsu:
+        required += ["CONFIG_KSU=y", "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y"]
+    for option in required:
+        if option not in lines:
+            raise RuntimeError("Kconfig dropped required option: " + option)
 
     if args.prepare_only:
         release = subprocess.check_output(list(options) + ["-s", "kernelrelease"], env=env,
@@ -222,7 +252,7 @@ def main():
         "firmware": variant["build_id"],
         "layout": variant["layout"],
         "kernel_release": release,
-        "root_integration": "none",
+        "kernelsu": kernelsu,
         "kernel": device["kernel"],
         "vendor": device["vendor"],
         "patch_sha256": {name: sha256(ROOT / path) for name, path in device["patches"].items()},

@@ -107,6 +107,8 @@ def main():
                         default=pathlib.Path(os.environ.get("GITHUB_WORKSPACE") or ROOT) / "boot")
     parser.add_argument("--url", action="append", default=[], metavar="MODEL=URL",
                         help="覆盖某个型号的 OTA 链接，可重复")
+    parser.add_argument("--tag", default="",
+                        help="文件名后缀，例如 -KSU 输出 IN2020-KSU-boot.img")
     parser.add_argument("--strict", action="store_true",
                         help="boot 与原厂登记校验值不一致时直接失败")
     args = parser.parse_args()
@@ -168,7 +170,7 @@ def main():
         stock, source, item = resolved[model]
         variant = item["variant"]
         info = check_stock(stock, model, item["entry"], variant, args.strict)
-        target = outdir / (model + "-boot.img")
+        target = outdir / (model + args.tag + "-boot.img")
         log("repacking %s (%s, %s) with %s" % (model, item["device_id"], item["os"], stock.name))
         packed = repack(magiskboot, stock, image, target, WORK / "boot" / model)
         report["boots"][model] = {"device": item["device_id"], "os": item["os"],
