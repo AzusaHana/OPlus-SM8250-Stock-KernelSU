@@ -100,18 +100,7 @@ jobs:
           /usr/lib/llvm-14/bin/clang --version
 
       - name: 本次编译覆盖的型号
-        run: |
-          python3 - "$DEVICE" "$OS" "$MODELS" <<'PY'
-          import sys
-          sys.path.insert(0, "scripts")
-          import catalog
-          device = catalog.device(sys.argv[1])
-          variant = device["variants"][sys.argv[2]]
-          print("代表机型:", device["name"], "| 系统:", sys.argv[2], "| 固件:", variant["build_id"])
-          print("内核源码:", device["kernel"]["repository"],
-                device["kernel"]["branch"], device["kernel"]["commit"][:12])
-          print("共用这份 Image 的型号:", sys.argv[3])
-          PY
+        run: python3 scripts/describe.py --device "$DEVICE" --os "$OS" --models "$MODELS"
 
       - name: 编译内核
         run: |
