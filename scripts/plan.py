@@ -49,7 +49,15 @@ def main():
         group = groups[key]
         group["models"] = sorted(group["models"])
         group["name"] = "-".join(group["models"])
-        entries.append(group)
+        entries.append({
+            "key": group["key"],
+            "device": group["device"],
+            "os": group["os"],
+            "branch": group["branch"],
+            "commit": group["commit"],
+            "models": ",".join(group["models"]),
+            "name": group["name"],
+        })
 
     if args.json:
         print(json.dumps({"include": entries}))
