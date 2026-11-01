@@ -102,7 +102,9 @@ def build_env(kernel_dir):
 
 
 KERNELSU_SETUP = "https://raw.githubusercontent.com/backslashxx/KernelSU/master/kernel/setup.sh"
-KERNELSU_CONFIG = ("CONFIG_KSU=y", "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y")
+# KSU itself and its other features default to y once the Kconfig is in
+# place; only the branch-link hack has to be enabled explicitly.
+KERNELSU_CONFIG = ("CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y",)
 
 
 def integrate_kernelsu(kernel_dir, env=None):

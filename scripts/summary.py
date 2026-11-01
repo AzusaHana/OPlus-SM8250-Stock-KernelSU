@@ -23,14 +23,11 @@ def kernelsu_section(data, directory):
     print("- 提交：`%s`" % info.get("commit", "?"))
     if info.get("setup_script"):
         print("- 安装脚本：`%s`" % info["setup_script"])
-    print("- 生效配置：")
-    config = directory / "kernel.config"
-    options = []
-    if config.is_file():
-        options = [line for line in config.read_text(encoding="utf-8").splitlines()
-                   if line.startswith("CONFIG_KSU")]
-    for option in options or info.get("config", []):
-        print("  - `%s`" % option)
+    options = info.get("config") or []
+    if options:
+        print("- 追加配置：")
+        for option in options:
+            print("  - `%s`" % option)
     print()
 
 

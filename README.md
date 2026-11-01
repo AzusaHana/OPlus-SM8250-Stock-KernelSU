@@ -93,10 +93,13 @@ curl -LSs https://raw.githubusercontent.com/backslashxx/KernelSU/master/kernel/s
 ```
 
 脚本会把 `backslashxx/KernelSU` 克隆到内核树里、建好 `drivers/kernelsu` 符号链接，并在
-`drivers/Makefile` / `drivers/Kconfig` 里加条目；随后在内核配置中启用：
+`drivers/Makefile` / `drivers/Kconfig` 里加条目。
+
+配置上只需要显式打开分支链接钩子，其余选项（`CONFIG_KSU`、`KSU_LSM_SECURITY_HOOKS`、
+`KSU_FEATURE_SULOG`、`KSU_FEATURE_ADBROOT`、`KSU_HEURISTIC_IN_TREE_BUILD`）在 Kconfig 里
+默认就是 `y`，不用手写：
 
 ```
-CONFIG_KSU=y
 CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y
 ```
 
