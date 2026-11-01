@@ -158,8 +158,11 @@ CLANG_BIN_DIR=/path/to/llvm-14.0.6-x86_64/bin \
   python3 scripts/build_kernel.py --device oneplus-8-pro --os coloros --jobs "$(nproc)"
 ```
 
-> 已用 ClangBuiltLinux clang 14.0.6 的 tarball 实测编过 IN2020 ColorOS：release
-> `4.19.157-perf+`、Image 45,082,640 字节、导出符号 CRC 与 14.0.0 构建完全一致。
+> 已实测编过 IN2020 ColorOS（release `4.19.157-perf+`、Image 45,082,640 字节、
+> 导出符号 CRC 三种工具链完全一致）：
+> - ClangBuiltLinux clang 14.0.6 的官方 tarball；
+> - Android NDK r25c 的 clang（14.0.7）：
+>   `CLANG_BIN_DIR=/path/to/android-ndk-r25c/toolchains/llvm/prebuilt/linux-x86_64/bin`。
 
 ## 已知限制
 
