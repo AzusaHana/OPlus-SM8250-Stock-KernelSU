@@ -33,6 +33,9 @@ Linux 4.19.157）内核，并把编译出来的 `Image` 换进原厂 `boot.img`�
 | 6 | LE2100 | 一加 9R ColorOS |
 | 7 | LE2101 | 一加 9R OxygenOS |
 
+内核只编 7 次，但 **9 个型号各自封装、各自上传**自己的 `boot.img`：内核相同不代表 boot
+相同（`boot-<代号>` 与 `kernel-<代号列表>` 是两套产物）。
+
 > 证书也算身份：`CONFIG_MODULE_SIG_FORCE=y` 下，不同系统/机型的内核嵌的模块签名证书
 > 不同，Image 就不同；只按分支或 config 合并会让其中一个拿到错证书，原厂 vendor 模块
 > 会全部加载失败。
@@ -71,6 +74,16 @@ boot/                           放 <代号>-boot.img（见 boot/README.md）
 - 只选一个代号（例如 `IN2023`）：只跑 1 个 job。
 - 机型与代号不匹配会直接报错（如 `device=oneplus-8t` + `model=IN2010`）。
 
+## 流程
+
+1. `prepare`：把选中的型号按内核身份合并成 7 次编译，同时为每个型号生成一条封装任务；
+2. `kernel`：每个身份编一次 `Image`，上传 `kernel-<代号列表>`；
+3. `boot`：**每个型号一个 job**，下载对应内核产物，用自己的 stock boot 封装，上传
+   `boot-<代号>`。
+
+一加 8 与 8 Pro 的 ColorOS 内核完全一样，但 workfow 仍会分别跑 `boot-IN2010` 和
+`boot-IN2020` 两个 job，各自从自己的固件取 boot，不会互相复用。
+
 ## boot 的来源
 
 每个型号按顺序尝试：
@@ -96,7 +109,9 @@ pip install git+https://github.com/5ec1cff/payload-dumper
 
 ## 产物
 
-Artifact `kernel-<代号列表>`，例如 `kernel-IN2010-IN2020`：
+每个型号一份 boot 产物，内核产物单独上传：
+
+**`kernel-<代号列表>`**（同一份 Image，例如 `kernel-IN2010-IN2020`）
 
 | 文件 | 说明 |
 | --- | --- |
@@ -104,9 +119,14 @@ Artifact `kernel-<代号列表>`，例如 `kernel-IN2010-IN2020`：
 | `kernel.config` | 最终 .config |
 | `Module.symvers` / `System.map` | 导出符号 CRC、符号地址表 |
 | `build.json` | 机型/系统、型号列表、源码分支与提交、补丁哈希、编译器、各类 SHA-256 |
-| `<代号>-boot.img` | 每个型号一份可刷写的 boot |
-| `boot-report.json` | 每个型号的 stock 来源、校验结果、输出 SHA-256 |
-| `boot-skipped.json` | 跳过封装时记录原因 |
+
+**`boot-<代号>`**（每个型号一份，例如 `boot-IN2020`）
+
+| 文件 | 说明 |
+| --- | --- |
+| `<代号>-boot.img` | 用该型号自己的原厂 boot 封装出来的可刷写镜像 |
+| `boot-report.json` | stock 来源、校验结果、输出 SHA-256 |
+| `boot-skipped.json` | 该型号没有可用 stock boot 时记录原因 |
 
 ## 构建细节
 

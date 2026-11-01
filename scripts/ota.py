@@ -14,6 +14,7 @@ downloaded in full.  Two package shapes are handled:
 """
 import argparse
 import io
+import os
 import pathlib
 import shutil
 import subprocess
@@ -37,6 +38,29 @@ MAGISKBOOT = {
 
 def is_url(source):
     return source.startswith(("http://", "https://"))
+
+
+def _dumper_env():
+    """Environment for payload_dumper.
+
+    It uses httpx, which rejects ``socks://`` ALL_PROXY values and bracketed
+    IPv6 NO_PROXY entries; drop those so running behind a local proxy works.
+    """
+    env = dict(os.environ)
+    for key in ("ALL_PROXY", "all_proxy"):
+        if env.get(key, "").lower().startswith("socks"):
+            env.pop(key, None)
+    for key in ("NO_PROXY", "no_proxy"):
+        value = env.get(key)
+        if not value:
+            continue
+        entries = [item.strip() for item in value.split(",")
+                   if item.strip() and not item.strip().startswith("[")]
+        if entries:
+            env[key] = ",".join(entries)
+        else:
+            env.pop(key, None)
+    return env
 
 
 class HttpRangeFile(io.RawIOBase):
@@ -156,7 +180,8 @@ def extract_boot(source, partition="boot", destination=None):
         log("%s --partitions %s %s" % (PAYLOAD_DUMPER, partition, source))
         result = subprocess.run([binary, "--out", str(destination),
                                  "--partitions", partition, source],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, env=_dumper_env())
         if result.returncode != 0 or not target.is_file():
             raise SystemExit("payload_dumper 失败 (%d):\n%s"
                              % (result.returncode, (result.stdout or "")[-2000:]))

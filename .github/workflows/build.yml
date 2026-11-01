@@ -11,8 +11,8 @@ name: Build oplus-sm8250 kernel
 # 内核源码不进仓库、也不缓存，每次构建按 config/devices/<机型>.json 里的
 # 仓库 / 分支 / 提交现场拉取。
 #
-# 需要同一份 Image 的型号会合并成一次编译，只在封装 boot.img 时分开：
-#   内核提交 + vendor 提交 + stock config + 模块签名证书 + 补丁 相同 => 同一次编译。
+# 同一份 Image 的型号只编一次内核（kernel job），但每个型号各自用一个 job 封装自己的
+# boot.img 并单独上传（boot-<代号>）；内核相同不代表 boot 相同，绝不混用。
 
 on:
   workflow_dispatch:
@@ -44,18 +44,21 @@ jobs:
     name: 解析构建计划
     runs-on: ubuntu-22.04
     outputs:
-      matrix: ${{ steps.plan.outputs.value }}
+      kernels: ${{ steps.plan.outputs.kernels }}
+      models: ${{ steps.plan.outputs.models }}
     steps:
       - uses: actions/checkout@v4
-      - name: 合并相同内核的型号
+      - name: 合并相同内核 / 拆分型号
         id: plan
         env:
           DEVICE_INPUT: ${{ inputs.device }}
           MODEL_INPUT: ${{ inputs.model }}
         run: |
-          python3 scripts/plan.py --device "${DEVICE_INPUT:-all}" --model "${MODEL_INPUT:-all}" \
-            --json > /tmp/matrix.json
-          echo "value=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          args=(--device "${DEVICE_INPUT:-all}" --model "${MODEL_INPUT:-all}" --json)
+          python3 scripts/plan.py "${args[@]}" --emit kernels > /tmp/kernels.json
+          python3 scripts/plan.py "${args[@]}" --emit models > /tmp/models.json
+          echo "kernels=$(cat /tmp/kernels.json)" >> "$GITHUB_OUTPUT"
+          echo "models=$(cat /tmp/models.json)" >> "$GITHUB_OUTPUT"
       - name: 构建计划
         env:
           DEVICE_INPUT: ${{ inputs.device }}
@@ -68,14 +71,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  build:
-    name: ${{ matrix.name }}
+  kernel:
+    name: kernel / ${{ matrix.name }}
     needs: prepare
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.prepare.outputs.kernels) }}
     env:
       OS: ${{ matrix.os }}
       DEVICE: ${{ matrix.device }}
@@ -92,38 +95,22 @@ jobs:
             clang-14 llvm-14 lld-14 \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
-            dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils python3-pip
+            dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils
           echo "/usr/lib/llvm-14/bin" >> "$GITHUB_PATH"
           /usr/lib/llvm-14/bin/clang --version
 
-      - name: 安装 payload_dumper（从链接只取需要的分区）
-        run: |
-          python3 -m pip install --user "git+https://github.com/5ec1cff/payload-dumper"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/payload_dumper" --help | head -3
-
-      - name: 本次构建的型号
+      - name: 本次编译覆盖的型号
         run: |
           python3 - "$DEVICE" "$OS" "$MODELS" <<'PY'
-          import pathlib, sys
+          import sys
           sys.path.insert(0, "scripts")
           import catalog
-          device_id, os_name = sys.argv[1], sys.argv[2]
-          models = [m for m in sys.argv[3].split(",") if m]
-          device = catalog.device(device_id)
-          variant = device["variants"][os_name]
-          print("代表机型:", device["name"], "| 系统:", os_name, "| 固件:", variant["build_id"])
+          device = catalog.device(sys.argv[1])
+          variant = device["variants"][sys.argv[2]]
+          print("代表机型:", device["name"], "| 系统:", sys.argv[2], "| 固件:", variant["build_id"])
           print("内核源码:", device["kernel"]["repository"],
                 device["kernel"]["branch"], device["kernel"]["commit"][:12])
-          print("本次封装型号:", ", ".join(models))
-          boot = pathlib.Path("boot")
-          present = {p.name for p in boot.glob("*.img")} if boot.is_dir() else set()
-          print("boot/ 中现有:", ", ".join(sorted(present)) or "（空，将使用 OTA 链接）")
-          table = catalog.index()
-          for model in models:
-              item = table[model]
-              print("- %s: %s / %s -> %s" % (model, item["device_id"], item["os"],
-                    item["entry"].get("ota_url") or "本地 boot 文件"))
+          print("共用这份 Image 的型号:", sys.argv[3])
           PY
 
       - name: 编译内核
@@ -131,10 +118,7 @@ jobs:
           python3 scripts/build_kernel.py --device "$DEVICE" --os "$OS" \
             --models "$MODELS" --out "$OUTDIR" --jobs "$(nproc)"
 
-      - name: 封装 boot.img
-        run: python3 scripts/pack_boot.py --image "$OUTDIR/Image" --models "$MODELS" --out "$OUTDIR"
-
-      - name: 上传产物
+      - name: 上传内核
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -143,7 +127,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: 写入构建摘要
+      - name: 写入内核摘要
         if: always()
         run: |
           manifest="$OUTDIR/build.json"
@@ -151,7 +135,7 @@ jobs:
           python3 - "$manifest" <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          print("### %s" % "-".join(data.get("models") or []))
+          print("### kernel / %s" % "-".join(data.get("models") or []))
           print()
           print("| 项目 | 值 |")
           print("| --- | --- |")
@@ -162,16 +146,74 @@ jobs:
           print("| 内核分支 | `%s@%s` |" % (data["kernel"]["branch"], data["kernel"]["commit"][:12]))
           print("| 编译器 | %s |" % data["compiler"])
           print("| 模块签名信任 | %s |" % ("通过" if data["module_trust_verification"].get("passed") else "失败"))
-          base = pathlib.Path(sys.argv[1]).parent
-          report = base / "boot-report.json"
-          if report.is_file():
-              packed = json.loads(report.read_text())
-              for model, entry in sorted(packed["boots"].items()):
-                  print("| `%s-boot.img` | %d 字节 / `%s` |" % (
-                      model, entry["output"]["size"], entry["output"]["sha256"][:32]))
-              for model, reason in sorted(packed.get("skipped", {}).items()):
-                  print("| `%s` | 跳过：%s |" % (model, reason))
-          elif (base / "boot-skipped.json").is_file():
-              skipped = json.loads((base / "boot-skipped.json").read_text())
-              print("| boot.img | 跳过：%s |" % skipped.get("reason"))
           PY
+
+  boot:
+    name: boot / ${{ matrix.model }}
+    needs: [prepare, kernel]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.models) }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 payload_dumper（从链接只取需要的分区）
+        run: |
+          python3 -m pip install --user "git+https://github.com/5ec1cff/payload-dumper"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 取回该型号的内核
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ matrix.kernel }}
+          path: kernel
+
+      - name: 封装 ${{ matrix.model }} 的 boot.img
+        run: |
+          python3 scripts/pack_boot.py --image kernel/Image \
+            --models "${{ matrix.model }}" --out out
+
+      - name: 上传 boot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-${{ matrix.model }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 写入 boot 摘要
+        if: always()
+        run: |
+          report="out/boot-report.json"
+          if [ -f "$report" ]; then
+            python3 - "$report" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+            import json, pathlib, sys
+            data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+            for model, entry in sorted(data["boots"].items()):
+                print("### boot / %s" % model)
+                print()
+                print("| 项目 | 值 |")
+                print("| --- | --- |")
+                print("| 机型 / 系统 | %s / %s |" % (entry["device"], entry["os"]))
+                print("| 内核 Image | `%s` |" % data["image"]["sha256"][:32])
+                print("| stock 来源 | %s |" % entry["source"])
+                print("| 校验 | %s |" % ("匹配原厂登记值" if entry["stock"]["matches_registered"] else "未匹配（仅警告）"))
+                print("| 输出 | %d 字节 / `%s` |" % (entry["output"]["size"], entry["output"]["sha256"]))
+            for model, reason in sorted(data.get("skipped", {}).items()):
+                print("### boot / %s" % model)
+                print()
+                print("跳过：%s" % reason)
+            PY
+          elif [ -f out/boot-skipped.json ]; then
+            python3 - out/boot-skipped.json <<'PY' >> "$GITHUB_STEP_SUMMARY"
+            import json, pathlib, sys
+            data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+            print("### boot / 跳过")
+            print()
+            print(data.get("reason"))
+            PY
+          fi

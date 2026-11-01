@@ -20,6 +20,8 @@
 - 原厂 boot 一般是 100,663,296 字节，SHA-256 登记在 `config/devices/*.json`；
   不一致时默认只警告。
 - 这里只放 `boot.img`，不要放 `vendor_boot.img` / `dtbo.img`。
+- 这些文件约 96 MB，默认被 `.gitignore` 忽略；要让 CI 用本地文件，需要
+  `git add -f boot/IN2020-boot.img` 强制入库。
 - 不放文件也可以：只要 `config/devices/*.json` 里该型号有 `ota_url`，工作流会用
   payload_dumper 通过 HTTP range 请求直接从链接里取 `boot` 分区，不下载整包
   （A-only 包则直接从 zip 里取 `boot.img`）。
