@@ -130,8 +130,9 @@ pip install git+https://github.com/5ec1cff/payload-dumper
 
 ## 构建细节
 
-- **工具链**：Ubuntu 22.04 runner 自带的 `clang-14` / `llvm-14` / `lld-14`；链接用
-  `aarch64-linux-gnu-ld`，`CROSS_COMPILE_ARM32=arm-linux-gnueabi-`。
+- **工具链**：Android NDK r25c 的 clang（14.0.7），下载后由 `actions/cache@v5` 缓存，
+  不再安装系统 clang；binutils 用系统的 `aarch64-linux-gnu-ld` /
+  `aarch64-linux-gnu-objcopy`，`CROSS_COMPILE_ARM32=arm-linux-gnueabi-`。
 - **内核版本**：不动 `CONFIG_LOCALVERSION`，stock config 里是什么就是什么；原厂报
   `4.19.157-perf+`，其中 `+` 由 `scripts/setlocalversion` 在无 tag 的 git 树里补出，脚本
   只把源码目录初始化成无 tag 的 git 仓库来复现，构建后校验 release 与原厂登记值一致。

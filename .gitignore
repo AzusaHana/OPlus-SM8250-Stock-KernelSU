@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 # 原厂 boot 通常 ~96 MB，默认不入库；需要让 CI 用本地文件时手工 git add -f
 boot/*.img
+.cache/

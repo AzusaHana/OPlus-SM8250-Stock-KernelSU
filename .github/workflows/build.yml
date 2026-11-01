@@ -88,16 +88,34 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v6
 
-      - name: 安装构建依赖（clang 14）
+      - name: 安装构建依赖（交叉 binutils；clang 用 NDK）
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-14 llvm-14 lld-14 \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
             build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
             dwarves protobuf-c-compiler libprotobuf-c-dev unzip xz-utils
-          echo "/usr/lib/llvm-14/bin" >> "$GITHUB_PATH"
-          /usr/lib/llvm-14/bin/clang --version
+
+      - name: 恢复 NDK 缓存
+        id: ndk
+        uses: actions/cache@v5
+        with:
+          path: .cache/android-ndk-r25c-linux.zip
+          key: android-ndk-r25c-linux-v1
+
+      - name: 安装 NDK r25c（clang 14.0.7）
+        run: |
+          mkdir -p .cache
+          if [ ! -f .cache/android-ndk-r25c-linux.zip ]; then
+            curl -fL --retry 3 -o .cache/android-ndk-r25c-linux.zip \
+              https://dl.google.com/android/repository/android-ndk-r25c-linux.zip
+          fi
+          if [ ! -d .cache/android-ndk-r25c ]; then
+            unzip -q .cache/android-ndk-r25c-linux.zip -d .cache
+          fi
+          ndk=".cache/android-ndk-r25c/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CLANG_BIN_DIR=$PWD/$ndk" >> "$GITHUB_ENV"
+          "$PWD/$ndk/clang" --version
 
       - name: 本次编译覆盖的型号
         run: python3 scripts/describe.py --device "$DEVICE" --os "$OS" --models "$MODELS"
