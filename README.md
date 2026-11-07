@@ -117,6 +117,9 @@ CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y
    是直接存放的，同样用 range 请求从 zip 里取出；
 3. **都没有**：跳过该型号；全部型号都不可用时写 `boot-skipped.json`。
 
+封装时会把 boot cmdline 里的 `androidboot.vbmeta.device_state` 强制设为 `unlocked`
+（原来的值会替换掉）。不写这一项的话，刷进去之后指纹 HAL 不工作——指纹会不可用。
+
 ```sh
 # 单独取一个分区（本地或远程都行）
 python3 scripts/ota.py --url <OTA链接> --partition boot --out .work/ota/manual

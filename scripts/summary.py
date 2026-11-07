@@ -63,6 +63,9 @@ def boot_section(data):
         print("| 输出 | `%s` |" % pathlib.Path(entry["output"]["path"]).name)
         print("| 大小 / SHA-256 | %d 字节 / `%s` |" % (entry["output"]["size"],
                                                      entry["output"]["sha256"]))
+        print("| vbmeta device_state | %s |" % ("unlocked（已写入 boot cmdline）"
+                                                if entry["output"].get("unlocked_cmdline")
+                                                else "未修改"))
         print()
     for model, reason in sorted(data.get("skipped", {}).items()):
         print("### boot / %s" % model)

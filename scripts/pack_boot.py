@@ -26,6 +26,10 @@ import ota
 from common import ROOT, load_json, log, save_json, sha256
 
 WORK = ROOT / ".work"
+# Android boots locked by default; the fingerprint HAL only works when the
+# cmdline says the device is unlocked.
+UNLOCK_FLAG = "androidboot.vbmeta.device_state=unlocked"
+CMDLINE_LIMIT = 512
 
 
 def boot_header_version(path):
@@ -41,6 +45,32 @@ def local_boot(boot_dir, model):
         return None
     existing = {entry.name.lower(): entry for entry in boot_dir.iterdir() if entry.is_file()}
     return existing.get((model + "-boot.img").lower())
+
+
+def force_unlocked(work):
+    """Write androidboot.vbmeta.device_state=unlocked into the boot cmdline."""
+    header = work / "header"
+    if not header.is_file():
+        raise SystemExit("magiskboot 没有生成 header，无法写入 " + UNLOCK_FLAG)
+    lines = header.read_text(encoding="utf-8").splitlines()
+    if not any(line.startswith("cmdline=") for line in lines):
+        lines.append("cmdline=" + UNLOCK_FLAG)
+        header.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return True
+    for index, line in enumerate(lines):
+        if not line.startswith("cmdline="):
+            continue
+        tokens = [token for token in line[len("cmdline="):].split()
+                  if not token.startswith("androidboot.vbmeta.device_state=")]
+        tokens.append(UNLOCK_FLAG)
+        cmdline = " ".join(tokens)
+        if len(cmdline) > CMDLINE_LIMIT:
+            raise SystemExit("boot cmdline 超过 %d 字节，无法追加 %s（当前 %d）"
+                             % (CMDLINE_LIMIT, UNLOCK_FLAG, len(cmdline)))
+        lines[index] = "cmdline=" + cmdline
+        header.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return True
+    return False
 
 
 def check_stock(path, model, entry, variant, strict):
@@ -75,6 +105,7 @@ def repack(magiskboot, stock, image, target, work):
                          % (result.returncode, stock.name, result.stdout))
     if not (work / "kernel").is_file():
         raise SystemExit("magiskboot produced no kernel component for " + stock.name)
+    unlocked = force_unlocked(work)
     shutil.copyfile(image, work / "kernel")
     target.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run([str(magiskboot), "repack", str(stock), str(target)], cwd=work,
@@ -94,7 +125,14 @@ def repack(magiskboot, stock, image, target, work):
         raise SystemExit("Boot header version changed during repack")
     if target.read_bytes()[:8] != b"ANDROID!":
         raise SystemExit("Repacked image lost the Android boot magic")
-    return {"header_version": version, "size": target.stat().st_size, "sha256": sha256(target)}
+    if unlocked:
+        header = verify / "header"
+        if not header.is_file() or UNLOCK_FLAG not in header.read_text(encoding="utf-8"):
+            raise SystemExit("Repacked boot lost " + UNLOCK_FLAG)
+        if UNLOCK_FLAG.encode() not in target.read_bytes():
+            raise SystemExit("Repacked boot image does not contain " + UNLOCK_FLAG)
+    return {"header_version": version, "size": target.stat().st_size,
+            "sha256": sha256(target), "unlocked_cmdline": unlocked}
 
 
 def main():
